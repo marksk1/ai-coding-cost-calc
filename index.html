@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>AI Coding Cost Calculator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+      padding: 24px;
+    }
+
+    .card {
+      max-width: 900px;
+      margin: auto;
+      background: #020617;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      margin-bottom: 16px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+    }
+
+    label {
+      font-size: 0.85rem;
+      color: #94a3b8;
+    }
+
+    input,
+    select {
+      width: 100%;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #1e293b;
+      background: #020617;
+      color: #e5e7eb;
+    }
+
+    .results {
+      margin-top: 24px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #020617;
+      border: 1px solid #1e293b;
+    }
+
+    .result {
+      font-size: 1.1rem;
+      margin-bottom: 8px;
+    }
+
+    .muted {
+      color: #94a3b8;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="card">
+    <h1>AI-Assisted Coding Cost Calculator</h1>
+
+    <div class="grid">
+      <div>
+        <label>Model</label>
+        <select id="modelSelect"></select>
+      </div>
+      <div>
+        <label>Input Tokens</label>
+        <input type="number" id="inputTokens" value="300" />
+      </div>
+      <div>
+        <label>Output Tokens</label>
+        <input type="number" id="outputTokens" value="1200" />
+      </div>
+      <div>
+        <label>Cache Write Tokens</label>
+        <input type="number" id="cacheWriteTokens" value="1200" />
+      </div>
+      <div>
+        <label>Cache Read Tokens</label>
+        <input type="number" id="cacheReadTokens" value="1200" />
+      </div>
+      <div>
+        <label>Cache Hit Rate (%)</label>
+        <input type="number" id="cacheHitRate" value="50" />
+      </div>
+    </div>
+
+    <div class="results">
+      <div class="result" id="totalCost"></div>
+      <div class="result" id="costPerOutput"></div>
+      <div class="muted">All prices are per 1M tokens</div>
+    </div>
+  </div>
+
+  <script>
+    /*
+      DATA LOADING
+      -------------
+      Place ONE of the following files in the same folder as this HTML file:
+
+      Option A: models.json
+      Option B: models.csv
+
+      JSON format example:
+      [
+        {
+          "company": "OpenAI",
+          "model": "GPT-5.1 Codex",
+          "input": 1.25,
+          "cacheWrite": 1.25,
+          "cacheRead": 0.125,
+          "output": 10
+        }
+      ]
+
+      CSV format example (header required):
+      company,model,input,cacheWrite,cacheRead,output
+      OpenAI,GPT-5.1 Codex,1.25,1.25,0.125,10
+    */
+
+    async function loadModels() {
+      try {
+        const jsonResponse = await fetch('./models.json');
+        if (jsonResponse.ok) {
+          return await jsonResponse.json();
+        }
+      } catch (_) { }
+
+      const csvResponse = await fetch('./models.csv');
+      const csvText = await csvResponse.text();
+      return parseCSV(csvText);
+    }
+
+    function parseCSV(text) {
+      const [headerLine, ...rows] = text.trim().split('\n');
+      const headers = headerLine.split(',');
+
+      return rows.map(row => {
+        const values = row.split(',');
+        const obj = {};
+        headers.forEach((h, i) => {
+          const key = h.trim();
+          const val = values[i].trim();
+          obj[key] = isNaN(val) ? val : Number(val);
+        });
+        return obj;
+      });
+    }
+
+    let models = [];
+
+    const modelSelect = document.getElementById('modelSelect');
+    const inputTokensEl = document.getElementById('inputTokens');
+    const outputTokensEl = document.getElementById('outputTokens');
+    const cacheWriteTokensEl = document.getElementById('cacheWriteTokens');
+    const cacheReadTokensEl = document.getElementById('cacheReadTokens');
+    const cacheHitRateEl = document.getElementById('cacheHitRate');
+    const totalCostEl = document.getElementById('totalCost');
+    const costPerOutputEl = document.getElementById('costPerOutput');
+
+    function populateModels() {
+      modelSelect.innerHTML = '';
+      models.forEach((m, i) => {
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = `${m.company} — ${m.model}`;
+        modelSelect.appendChild(opt);
+      });
+    }
+
+    function calculate() {
+      if (!models.length) return;
+
+      const m = models[modelSelect.value];
+      const inputTokens = +inputTokensEl.value;
+      const outputTokens = +outputTokensEl.value;
+      const cacheWriteTokens = +cacheWriteTokensEl.value;
+      const cacheReadTokens = +cacheReadTokensEl.value;
+      const hitRate = +cacheHitRateEl.value / 100;
+
+      const fullCost = (inputTokens / 1_000_000) * m.input
+        + (outputTokens / 1_000_000) * m.output;
+
+      const cachedCost = (inputTokens / 1_000_000) * m.input
+        + (cacheReadTokens / 1_000_000) * m.cacheRead;
+
+      const cacheWriteCost = (cacheWriteTokens / 1_000_000) * m.cacheWrite;
+
+      const totalCost = fullCost * (1 - hitRate)
+        + cachedCost * hitRate
+        + cacheWriteCost;
+
+      totalCostEl.textContent = `Total Cost per Task: $${totalCost.toFixed(6)}`;
+      costPerOutputEl.textContent = `Cost per Output Token: $${(totalCost / outputTokens).toFixed(8)}`;
+    }
+
+    [modelSelect, inputTokensEl, outputTokensEl, cacheWriteTokensEl, cacheReadTokensEl, cacheHitRateEl]
+      .forEach(el => el.addEventListener('input', calculate));
+
+    loadModels().then(data => {
+      models = data;
+      populateModels();
+      calculate();
+    });
+  </script>
+</body>
+
+</html>
